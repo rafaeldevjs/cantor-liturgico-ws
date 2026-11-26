@@ -1232,6 +1232,7 @@
           "Músico do Ministério",
         followLeader: true,
         lastBroadcastTimestamp: 0,
+        suppressScrollSyncUntil: 0,
         isRendering: false,
       };
 
@@ -2016,20 +2017,47 @@
           scrollToPageElement(clamped, "smooth");
         }
 
-        // Envia a alteração somente quando veio de uma ação local.
-        // Evita retransmissão de mensagens recebidas.
         if (fromLocalAction) {
           syncPageChange(clamped);
         }
       }
+      let userScrollIntent = false;
+      let userScrollTimer = null;
 
+      function registerUserScroll() {
+        userScrollIntent = true;
+
+        clearTimeout(userScrollTimer);
+
+        userScrollTimer = setTimeout(() => {
+          userScrollIntent = false;
+        }, 1200);
+      }
+
+      viewerContainer.addEventListener("wheel", registerUserScroll, {
+        passive: true,
+      });
+
+      viewerContainer.addEventListener("touchstart", registerUserScroll, {
+        passive: true,
+      });
+
+      viewerContainer.addEventListener("touchmove", registerUserScroll, {
+        passive: true,
+      });
+
+      viewerContainer.addEventListener("pointerdown", registerUserScroll, {
+        passive: true,
+      });
       viewerContainer.addEventListener(
         "scroll",
         () => {
           if (
             !state.pdfDoc ||
             state.viewMode !== "continuous" ||
-            state.isRendering
+            state.isRendering ||
+            Date.now() < state.suppressScrollSyncUntil ||
+            !userScrollIntent
           ) {
             return;
           }
