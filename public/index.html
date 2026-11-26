@@ -158,11 +158,25 @@
             border-color: rgba(217, 174, 84, 0.2);
         }
 
-        .pdf-page-wrapper canvas {
-            display: block;
-            max-width: 100%;
-            height: auto;
-        }
+       /* Ajuste das páginas do PDF no modo contínuo */
+.pdf-page-wrapper {
+    display: block;
+    position: relative;
+    width: fit-content;
+    max-width: 100%;
+    height: auto !important;
+    flex: 0 0 auto;
+    margin-left: auto;
+    margin-right: auto;
+    overflow: hidden;
+}
+
+.pdf-page-wrapper canvas {
+    display: block;
+    width: 100% !important;
+    max-width: 100%;
+    height: auto !important;
+}
 
         /* Modo Tela Cheia Imersiva (Funciona no iOS Safari, iframes e Desktop) */
         body.immersive-fullscreen #main-header,
