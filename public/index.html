@@ -1018,12 +1018,12 @@
                 const form = new FormData();
                 form.append('pdf', new Blob([arrayBuffer], { type: 'application/pdf' }), fileName);
                 form.append('uploadedBy', state.musicianName);
+                form.append('clientId', clientId);
                 const response = await fetch(`/api/rooms/${encodeURIComponent(state.roomId)}/pdf`, { method: 'POST', body: form });
                 if (!response.ok) throw new Error(await response.text());
                 const result = await response.json();
                 progressBar.style.width = '85%';
                 state.currentPdfRevisionId = result.revisionId;
-                sendRoomMessage('pdf_updated', { revisionId: result.revisionId, fileName, name: state.musicianName });
                 sendRoomMessage('moments_updated', { moments: state.moments });
                 await loadPdfFromArrayBuffer(arrayBuffer, fileName, 1);
                 progressBar.style.width = '100%';
