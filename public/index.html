@@ -1257,7 +1257,21 @@ function updateModeUI() {
             }
             showToast('Página Transmitida', `Todos na sala foram levados para a página ${state.currentPage}.`, 'success');
         }
+        function syncPageChange(page) {
+    if (
+        state.mode !== 'live' ||
+        !roomConnected ||
+        !state.pdfDoc ||
+        !Number.isInteger(page)
+    ) {
+        return;
+    }
 
+    sendRoomMessage('page_changed', {
+        page: page,
+        at: Date.now()
+    });
+}
         async function syncMomentsToFirestore() {
             if (state.mode === 'local') { saveLocalMoments(state.moments); return; }
             if (!sendRoomMessage('moments_updated', { moments: state.moments })) showToast('Sem conexão', 'Marcadores não foram sincronizados.', 'error');
@@ -1329,40 +1343,53 @@ function updateModeUI() {
         }
 
         async function goToPage(pageNum, fromLocalAction = true) {
-            if (!state.pdfDoc) return;
-            const clamped = Math.min(Math.max(1, parseInt(pageNum, 10) || 1), state.totalPages);
-            state.currentPage = clamped;
-            updatePaginationUI();
+    if (!state.pdfDoc) return;
 
-            if (state.viewMode === 'single') {
-                await renderAllVisiblePages();
-            } else {
-                scrollToPageElement(clamped, 'smooth');
-            }
+    const clamped = Math.min(
+        Math.max(1, parseInt(pageNum, 10) || 1),
+        state.totalPages
+    );
 
-        }
+    if (clamped === state.currentPage) return;
 
-        viewerContainer.addEventListener('scroll', () => {
-            if (!state.pdfDoc || state.viewMode !== 'continuous' || state.isRendering) return;
-            const wrappers = viewerContainer.querySelectorAll('.pdf-page-wrapper');
-            const containerRect = viewerContainer.getBoundingClientRect();
-            const referenceY = containerRect.top + containerRect.height * 0.35;
-
-            for (const el of wrappers) {
-                const rect = el.getBoundingClientRect();
-                if (rect.top <= referenceY && rect.bottom >= referenceY) {
-                    const pNum = parseInt(el.dataset.pageNumber, 10);
-                    if (pNum && pNum !== state.currentPage) {
-    state.currentPage = pNum;
+    state.currentPage = clamped;
     updatePaginationUI();
 
-    // Sincroniza também quando o músico rola o PDF manualmente.
-    syncPageChange(pNum);
+    if (state.viewMode === 'single') {
+        await renderAllVisiblePages();
+    } else {
+        scrollToPageElement(clamped, 'smooth');
+    }
+
+    // Envia a alteração somente quando veio de uma ação local.
+    // Evita retransmissão de mensagens recebidas.
+    if (fromLocalAction) {
+        syncPageChange(clamped);
+    }
 }
-                    break;
-                }
+
+        viewerContainer.addEventListener('scroll', () => {
+            const containerRect = viewerContainer.getBoundingClientRect();
+    const referenceY = containerRect.top + containerRect.height * 0.35;
+
+    for (const el of wrappers) {
+        const rect = el.getBoundingClientRect();
+
+        if (rect.top <= referenceY && rect.bottom >= referenceY) {
+            const pNum = parseInt(el.dataset.pageNumber, 10);
+
+            if (pNum && pNum !== state.currentPage) {
+                state.currentPage = pNum;
+                updatePaginationUI();
+
+                // Transmite a página identificada pela rolagem.
+                syncPageChange(pNum);
             }
-        }, { passive: true });
+
+            break;
+        }
+    }
+}, { passive: true });
 
         // ==================== CONTROLES DE ZOOM ====================
         async function setZoom(newScale) {
