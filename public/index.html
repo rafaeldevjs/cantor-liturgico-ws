@@ -1353,9 +1353,12 @@ function updateModeUI() {
                 if (rect.top <= referenceY && rect.bottom >= referenceY) {
                     const pNum = parseInt(el.dataset.pageNumber, 10);
                     if (pNum && pNum !== state.currentPage) {
-                        state.currentPage = pNum;
-                        updatePaginationUI();
-                    }
+    state.currentPage = pNum;
+    updatePaginationUI();
+
+    // Sincroniza também quando o músico rola o PDF manualmente.
+    syncPageChange(pNum);
+}
                     break;
                 }
             }
