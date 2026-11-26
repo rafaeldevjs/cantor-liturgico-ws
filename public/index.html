@@ -1368,28 +1368,48 @@ function updateModeUI() {
     }
 }
 
-        viewerContainer.addEventListener('scroll', () => {
-            const containerRect = viewerContainer.getBoundingClientRect();
+      
+viewerContainer.addEventListener('scroll', () => {
+    if (
+        !state.pdfDoc ||
+        state.viewMode !== 'continuous' ||
+        state.isRendering
+    ) {
+        return;
+    }
+
+    // A variável precisa ser declarada dentro deste evento.
+    const wrappers = viewerContainer.querySelectorAll(
+        '.pdf-page-wrapper'
+    );
+
+    const containerRect = viewerContainer.getBoundingClientRect();
     const referenceY = containerRect.top + containerRect.height * 0.35;
 
     for (const el of wrappers) {
         const rect = el.getBoundingClientRect();
 
         if (rect.top <= referenceY && rect.bottom >= referenceY) {
-            const pNum = parseInt(el.dataset.pageNumber, 10);
+            const pageNumber = parseInt(el.dataset.pageNumber, 10);
 
-            if (pNum && pNum !== state.currentPage) {
-                state.currentPage = pNum;
+            if (
+                pageNumber &&
+                pageNumber !== state.currentPage
+            ) {
+                state.currentPage = pageNumber;
                 updatePaginationUI();
 
-                // Transmite a página identificada pela rolagem.
-                syncPageChange(pNum);
+                // Sincroniza com os outros aparelhos.
+                if (typeof syncPageChange === 'function') {
+                    syncPageChange(pageNumber);
+                }
             }
 
             break;
         }
     }
 }, { passive: true });
+
 
         // ==================== CONTROLES DE ZOOM ====================
         async function setZoom(newScale) {
