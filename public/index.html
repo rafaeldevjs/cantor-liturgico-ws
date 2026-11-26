@@ -1928,16 +1928,25 @@
       }
 
       // ==================== RENDERIZAÇÃO DO PDF NO CANVAS ====================
-      async function renderPageToCanvas(pageNumber, scale) {
+
+      async function renderPageToCanvas(pageNumber, scale, wrapper = null) {
         const page = await state.pdfDoc.getPage(pageNumber);
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const dpr = Math.min(
+          window.devicePixelRatio || 1,
+          window.innerWidth < 640 ? 1.5 : 2,
+        );
         const viewport = page.getViewport({ scale });
 
-        const wrapper = document.createElement("div");
-        wrapper.className = "pdf-page-wrapper relative";
-        wrapper.dataset.pageNumber = pageNumber;
+        if (!wrapper) {
+          wrapper = document.createElement("div");
+          wrapper.className = "pdf-page-wrapper relative";
+          wrapper.dataset.pageNumber = pageNumber;
+        }
+
         wrapper.style.width = `${Math.floor(viewport.width)}px`;
         wrapper.style.height = `${Math.floor(viewport.height)}px`;
+
+        if (wrapper.querySelector("canvas")) return wrapper;
 
         const canvas = document.createElement("canvas");
         canvas.width = Math.floor(viewport.width * dpr);
@@ -1950,21 +1959,33 @@
 
         wrapper.appendChild(canvas);
 
-        const badge = document.createElement("span");
-        badge.className =
-          "absolute top-2.5 right-2.5 text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-black/60 text-white pointer-events-none";
-        badge.textContent = `Pág. ${pageNumber}`;
-        wrapper.appendChild(badge);
+        if (!wrapper.querySelector(".pdf-page-badge")) {
+          const badge = document.createElement("span");
+          badge.className =
+            "pdf-page-badge absolute top-2.5 right-2.5 text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-black/60 text-white pointer-events-none";
+          badge.textContent = `Pág. ${pageNumber}`;
+          wrapper.appendChild(badge);
+        }
 
         await page.render({ canvasContext: ctx, viewport }).promise;
+        wrapper.dataset.rendered = "true";
+
         return wrapper;
       }
 
+      let pageRenderObserver = null;
+
       async function renderAllVisiblePages() {
         if (!state.pdfDoc || state.isRendering) return;
+
         state.isRendering = true;
 
         try {
+          if (pageRenderObserver) {
+            pageRenderObserver.disconnect();
+            pageRenderObserver = null;
+          }
+
           viewerContainer.innerHTML = "";
 
           if (state.viewMode === "single") {
@@ -1972,14 +1993,86 @@
               state.currentPage,
               state.scale,
             );
+
             viewerContainer.appendChild(pageEl);
             viewerContainer.scrollTop = 0;
           } else {
+            const wrappers = [];
+
+            // Cria os espaços de todas as páginas sem desenhar os canvases.
             for (let p = 1; p <= state.totalPages; p++) {
-              const pageEl = await renderPageToCanvas(p, state.scale);
-              viewerContainer.appendChild(pageEl);
+              const page = await state.pdfDoc.getPage(p);
+              const viewport = page.getViewport({ scale: state.scale });
+
+              const wrapper = document.createElement("div");
+              wrapper.className = "pdf-page-wrapper relative";
+              wrapper.dataset.pageNumber = p;
+              wrapper.style.width = `${Math.floor(viewport.width)}px`;
+              wrapper.style.height = `${Math.floor(viewport.height)}px`;
+
+              const badge = document.createElement("span");
+              badge.className =
+                "pdf-page-badge absolute top-2.5 right-2.5 text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-black/60 text-white pointer-events-none";
+              badge.textContent = `Pág. ${p}`;
+              wrapper.appendChild(badge);
+
+              viewerContainer.appendChild(wrapper);
+              wrappers.push(wrapper);
             }
+
             scrollToPageElement(state.currentPage, "auto");
+
+            if ("IntersectionObserver" in window) {
+              pageRenderObserver = new IntersectionObserver(
+                (entries) => {
+                  for (const entry of entries) {
+                    if (!entry.isIntersecting) continue;
+
+                    const wrapper = entry.target;
+
+                    if (
+                      wrapper.dataset.rendered === "true" ||
+                      wrapper.dataset.rendering === "true"
+                    ) {
+                      continue;
+                    }
+
+                    wrapper.dataset.rendering = "true";
+
+                    const pageNumber = Number(wrapper.dataset.pageNumber);
+
+                    renderPageToCanvas(pageNumber, state.scale, wrapper)
+                      .catch((error) => {
+                        console.error(
+                          `Erro ao renderizar página ${pageNumber}:`,
+                          error,
+                        );
+                      })
+                      .finally(() => {
+                        delete wrapper.dataset.rendering;
+                      });
+                  }
+                },
+                {
+                  root: viewerContainer,
+                  rootMargin: "1000px 0px",
+                  threshold: 0.01,
+                },
+              );
+
+              wrappers.forEach((wrapper) =>
+                pageRenderObserver.observe(wrapper),
+              );
+            } else {
+              // Compatibilidade com navegadores sem IntersectionObserver.
+              for (const wrapper of wrappers) {
+                await renderPageToCanvas(
+                  Number(wrapper.dataset.pageNumber),
+                  state.scale,
+                  wrapper,
+                );
+              }
+            }
           }
 
           zoomLevelDisplay.textContent = `${Math.round(state.scale * 100)}%`;
@@ -2057,7 +2150,7 @@
             state.viewMode !== "continuous" ||
             state.isRendering ||
             Date.now() < state.suppressScrollSyncUntil ||
-            !userScrollIntent
+            (!userScrollIntent && !state.autoScrollActive)
           ) {
             return;
           }
@@ -2225,18 +2318,28 @@
       }
 
       // ==================== AUTO-ROLAGEM (TELEPROMPTER) ====================
+
       function toggleAutoScroll(forceState = null) {
         if (!state.pdfDoc) return;
+
         state.autoScrollActive =
           forceState !== null ? forceState : !state.autoScrollActive;
 
         const icon = document.getElementById("autoscroll-icon");
         const fsIcon = document.getElementById("fs-autoscroll-icon");
+
         if (state.autoScrollActive) {
           icon.className = "fa-solid fa-pause text-xs";
           fsIcon.className = "fa-solid fa-pause text-xs";
+
           state.lastFrameTime = performance.now();
-          requestAnimationFrame(autoScrollStep);
+          state.autoScrollPageElapsed = 0;
+
+          // Evita conflito com scroll-behavior: smooth.
+          viewerContainer.style.scrollBehavior = "auto";
+
+          state.autoScrollRafId = requestAnimationFrame(autoScrollStep);
+
           showToast(
             "Auto-Rolagem Ativa",
             "Mãos livres para tocar! Use o controle para ajustar o ritmo.",
@@ -2245,36 +2348,74 @@
         } else {
           icon.className = "fa-solid fa-play text-xs ml-0.5";
           fsIcon.className = "fa-solid fa-play text-xs ml-0.5";
-          if (state.autoScrollRafId)
+
+          if (state.autoScrollRafId) {
             cancelAnimationFrame(state.autoScrollRafId);
+          }
+
+          viewerContainer.style.scrollBehavior = "";
+          state.autoScrollPageElapsed = 0;
         }
       }
 
       function autoScrollStep(now) {
         if (!state.autoScrollActive) return;
-        if (!state.lastFrameTime) state.lastFrameTime = now;
-        const deltaSec = (now - state.lastFrameTime) / 1000;
+
+        if (!state.lastFrameTime) {
+          state.lastFrameTime = now;
+        }
+
+        const deltaSec = Math.min((now - state.lastFrameTime) / 1000, 0.1);
+
         state.lastFrameTime = now;
 
-        const pixelsPerSecond = state.autoScrollSpeed * 14;
-        viewerContainer.scrollTop += pixelsPerSecond * deltaSec;
+        if (state.viewMode === "single") {
+          // Aguarda o término da renderização da página.
+          if (!state.isRendering) {
+            state.autoScrollPageElapsed =
+              (state.autoScrollPageElapsed || 0) + deltaSec;
 
-        const reachedBottom =
-          viewerContainer.scrollTop + viewerContainer.clientHeight >=
-          viewerContainer.scrollHeight - 4;
-        if (reachedBottom) {
-          if (
-            state.viewMode === "single" &&
-            state.currentPage < state.totalPages
-          ) {
-            goToPage(state.currentPage + 1);
-          } else {
+            // Velocidade 1 = 30 segundos.
+            // Velocidade 10 = 3 segundos.
+            const pageDuration = Math.max(3, 33 - state.autoScrollSpeed * 3);
+
+            if (state.autoScrollPageElapsed >= pageDuration) {
+              state.autoScrollPageElapsed = 0;
+
+              if (state.currentPage < state.totalPages) {
+                goToPage(state.currentPage + 1);
+              } else {
+                toggleAutoScroll(false);
+
+                showToast(
+                  "Fim do Repertório",
+                  "Auto-rolagem pausada ao final da leitura.",
+                  "info",
+                );
+
+                return;
+              }
+            }
+          }
+        } else {
+          // Modo contínuo: rolagem constante.
+          const pixelsPerSecond = state.autoScrollSpeed * 14;
+
+          viewerContainer.scrollTop += pixelsPerSecond * deltaSec;
+
+          const reachedBottom =
+            viewerContainer.scrollTop + viewerContainer.clientHeight >=
+            viewerContainer.scrollHeight - 4;
+
+          if (reachedBottom) {
             toggleAutoScroll(false);
+
             showToast(
               "Fim do Repertório",
               "Auto-rolagem pausada ao final da leitura.",
               "info",
             );
+
             return;
           }
         }
