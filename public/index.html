@@ -793,6 +793,206 @@
                 setTimeout(() => toast.remove(), 260);
             }, 3800);
         }
+        
+// ==================== ATUALIZAÇÃO DA INTERFACE DE MODO ====================
+function updateModeUI() {
+    const isLocal = state.mode === 'local';
+    const isLive = !isLocal;
+
+    // Salva a preferência de modo
+    try {
+        localStorage.setItem('cantor_liturgico_mode_v1', state.mode);
+    } catch (error) {
+        console.warn('Não foi possível salvar a preferência de modo:', error);
+    }
+
+    // Funções auxiliares para evitar erros quando um elemento não existir
+    const el = (id) => document.getElementById(id);
+
+    const toggleHidden = (id, hidden) => {
+        const element = el(id);
+        if (element) element.classList.toggle('hidden', hidden);
+    };
+
+    const setText = (id, value) => {
+        const element = el(id);
+        if (element) element.textContent = value;
+    };
+
+    // ----------------------------------------
+    // BOTÕES DO CABEÇALHO
+    // ----------------------------------------
+    const headerLocal = el('header-mode-local-btn');
+    const headerLive = el('header-mode-live-btn');
+
+    if (headerLocal) {
+        headerLocal.className = isLocal
+            ? 'px-2.5 py-1 rounded-lg transition-all flex items-center gap-1 bg-liturgia-vinho dark:bg-liturgia-ouro text-pergaminho-50 dark:text-altar-950 shadow-xs'
+            : 'px-2.5 py-1 rounded-lg transition-all flex items-center gap-1 text-liturgia-tintaSuave dark:text-altar-100/70 hover:text-liturgia-tinta';
+        headerLocal.setAttribute('aria-pressed', String(isLocal));
+    }
+
+    if (headerLive) {
+        headerLive.className = isLive
+            ? 'px-2.5 py-1 rounded-lg transition-all flex items-center gap-1 bg-liturgia-vinho dark:bg-liturgia-ouro text-pergaminho-50 dark:text-altar-950 shadow-xs'
+            : 'px-2.5 py-1 rounded-lg transition-all flex items-center gap-1 text-liturgia-tintaSuave dark:text-altar-100/70 hover:text-liturgia-tinta';
+        headerLive.setAttribute('aria-pressed', String(isLive));
+    }
+
+    // ----------------------------------------
+    // CONTROLES DA SALA AO VIVO
+    // ----------------------------------------
+    const liveControls = el('live-room-controls');
+
+    if (liveControls) {
+        liveControls.classList.toggle('hidden', isLocal);
+        liveControls.classList.toggle('flex', isLive);
+    }
+
+    // ----------------------------------------
+    // INDICADOR MOBILE
+    // ----------------------------------------
+    setText('mob-room-name', isLocal ? 'Local' : state.roomId);
+
+    const mobileDot = el('mob-sync-dot');
+
+    if (mobileDot) {
+        mobileDot.className = isLocal
+            ? 'w-2 h-2 rounded-full bg-liturgia-oliva shrink-0'
+            : roomConnected
+                ? 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0'
+                : 'w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0';
+    }
+
+    // ----------------------------------------
+    // PAINEL LATERAL
+    // ----------------------------------------
+    toggleHidden('live-sync-panel', isLocal);
+    toggleHidden('local-mode-sidebar-note', isLive);
+
+    // ----------------------------------------
+    // BANNER PARA PUBLICAR PDF LOCAL
+    // ----------------------------------------
+    toggleHidden(
+        'local-to-live-banner',
+        !(isLocal && !!state.pdfBytes)
+    );
+
+    // ----------------------------------------
+    // BOTÕES DA TELA INICIAL
+    // ----------------------------------------
+    const heroLocal = el('hero-mode-local-btn');
+    const heroLive = el('hero-mode-live-btn');
+
+    if (heroLocal) {
+        heroLocal.className = isLocal
+            ? 'px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all bg-liturgia-vinho dark:bg-liturgia-ouro text-pergaminho-50 dark:text-altar-950 shadow-xs'
+            : 'px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all text-liturgia-tintaSuave dark:text-altar-100/75';
+    }
+
+    if (heroLive) {
+        heroLive.className = isLive
+            ? 'px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all bg-liturgia-vinho dark:bg-liturgia-ouro text-pergaminho-50 dark:text-altar-950 shadow-xs'
+            : 'px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all text-liturgia-tintaSuave dark:text-altar-100/75';
+    }
+
+    // ----------------------------------------
+    // DESCRIÇÃO E INFORMAÇÕES DA TELA INICIAL
+    // ----------------------------------------
+    const heroBadge = el('hero-mode-badge');
+    const heroDescription = el('hero-upload-description');
+    const mainUploadText = el('main-upload-btn-text');
+    const headerUploadText = el('header-upload-label');
+
+    if (isLocal) {
+        if (heroBadge) {
+            heroBadge.textContent =
+                'Armazenamento 100% local neste dispositivo • Sem uso de nuvem';
+        }
+
+        if (heroDescription) {
+            heroDescription.innerHTML =
+                'Abra qualquer arquivo <strong>PDF</strong> diretamente no seu aparelho para tocar na missa, marcar momentos litúrgicos e usar a auto-rolagem sem depender de nuvem.';
+        }
+
+        if (mainUploadText) {
+            mainUploadText.textContent = 'Selecionar PDF no Aparelho';
+        }
+
+        if (headerUploadText) {
+            headerUploadText.textContent = 'Abrir PDF';
+        }
+    } else {
+        if (heroBadge) {
+            heroBadge.innerHTML =
+                `Sala sincronizada: <span class="font-mono font-bold text-liturgia-vinho dark:text-liturgia-ouroClaro">${state.roomId}</span> • Tempo real`;
+        }
+
+        if (heroDescription) {
+            heroDescription.innerHTML =
+                'Ao enviar o <strong>PDF</strong> aqui, ele será sincronizado automaticamente para <strong>todos os músicos conectados</strong> nesta sala em tempo real.';
+        }
+
+        if (mainUploadText) {
+            mainUploadText.textContent = 'Enviar PDF para Todos';
+        }
+
+        if (headerUploadText) {
+            headerUploadText.textContent = 'Enviar PDF';
+        }
+    }
+
+    // ----------------------------------------
+    // BOTÕES DO MODAL
+    // ----------------------------------------
+    const modalLocal = el('modal-select-local-btn');
+    const modalLive = el('modal-select-live-btn');
+
+    if (modalLocal) {
+        modalLocal.className = isLocal
+            ? 'py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all bg-liturgia-vinho dark:bg-liturgia-ouro text-pergaminho-50 dark:text-altar-950'
+            : 'py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all text-liturgia-tintaSuave dark:text-altar-100/70';
+    }
+
+    if (modalLive) {
+        modalLive.className = isLive
+            ? 'py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all bg-liturgia-vinho dark:bg-liturgia-ouro text-pergaminho-50 dark:text-altar-950'
+            : 'py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all text-liturgia-tintaSuave dark:text-altar-100/70';
+    }
+
+    toggleHidden('modal-local-section', isLive);
+    toggleHidden('modal-live-section', isLocal);
+
+    // ----------------------------------------
+    // IDENTIFICAÇÃO DA SALA
+    // ----------------------------------------
+    if (isLive) {
+        setText('current-room-label', state.roomId);
+        setText('hero-room-name', state.roomId);
+
+        const roomInput = el('room-code-input');
+        if (roomInput) roomInput.value = state.roomId;
+
+        const musicianInput = el('musician-name-input');
+        if (musicianInput) musicianInput.value = state.musicianName;
+    }
+
+    // ----------------------------------------
+    // INDICADOR DE CONEXÃO
+    // ----------------------------------------
+    const syncDot = el('sync-status-dot');
+
+    if (syncDot) {
+        syncDot.className = isLocal
+            ? 'w-2 h-2 rounded-full bg-liturgia-oliva'
+            : roomConnected
+                ? 'w-2 h-2 rounded-full bg-emerald-500'
+                : 'w-2 h-2 rounded-full bg-amber-500 animate-pulse';
+    }
+
+    // Identificação geral do modo
+    document.body.dataset.mode = state.mode;
+}
 
         // ==================== MODO LOCAL / SALA AO VIVO (WEBSOCKET) ====================
         function wsBaseUrl() {
